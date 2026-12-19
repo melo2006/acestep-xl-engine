@@ -115,6 +115,15 @@ def _write_b64(b64, filename):
 def handler(job):
     started = time.time()
     inp = job.get("input") or {}
+    # Salvage mode: return a file already on this worker's disk.
+    if inp.get("fetch_path"):
+        try:
+            data = Path(inp["fetch_path"]).read_bytes()
+            return {"audio_base64": base64.b64encode(data).decode(),
+                    "format": "mp3", "bytes": len(data),
+                    "fetched": inp["fetch_path"]}
+        except OSError as e:
+            return {"error": f"fetch_path failed: {e}"}
     src_b64 = inp.get("src_audio_b64") or inp.get("audio_b64")
     if not src_b64:
         return {"error": "src_audio_b64 is required"}
@@ -188,17 +197,24 @@ def handler(job):
         fpath = entry.get("file") if isinstance(entry, dict) else None
         if not fpath:
             continue
-        # The API server runs in this same container: read the file
-        # straight off disk. (Its /v1/audio route 403s on files outside
-        # its temp_audio_dir, which is not where results are written.)
+        # The result's "file" is a URL of the form
+        #   /v1/audio?path=%2Fapp%2F.cache%2Facestep%2Ftmp%2Fapi_audio%2F<uuid>.mp3
+        # The API server runs in this same container, so decode the
+        # embedded path and read the file straight off disk. (Fetching
+        # the URL also works — the file IS under its temp_audio_dir.)
+        real_path = fpath
+        if fpath.startswith("/v1/audio?"):
+            qs = urllib.parse.parse_qs(urllib.parse.urlparse(fpath).query)
+            if qs.get("path"):
+                real_path = qs["path"][0]
         data = None
         try:
-            data = Path(fpath).read_bytes()
+            data = Path(real_path).read_bytes()
         except OSError:
             try:
-                with urllib.request.urlopen(
-                        API + "/v1/audio?path=" + urllib.parse.quote(fpath),
-                        timeout=300) as r:
+                url = API + fpath if fpath.startswith("/") else \
+                    API + "/v1/audio?path=" + urllib.parse.quote(fpath)
+                with urllib.request.urlopen(url, timeout=300) as r:
                     data = r.read()
             except Exception:
                 data = None
