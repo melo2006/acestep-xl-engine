@@ -188,10 +188,22 @@ def handler(job):
         fpath = entry.get("file") if isinstance(entry, dict) else None
         if not fpath:
             continue
-        with urllib.request.urlopen(
-                API + "/v1/audio?path=" + urllib.parse.quote(fpath),
-                timeout=300) as r:
-            data = r.read()
+        # The API server runs in this same container: read the file
+        # straight off disk. (Its /v1/audio route 403s on files outside
+        # its temp_audio_dir, which is not where results are written.)
+        data = None
+        try:
+            data = Path(fpath).read_bytes()
+        except OSError:
+            try:
+                with urllib.request.urlopen(
+                        API + "/v1/audio?path=" + urllib.parse.quote(fpath),
+                        timeout=300) as r:
+                    data = r.read()
+            except Exception:
+                data = None
+        if data is None:
+            continue
         audios.append({"audio_base64": base64.b64encode(data).decode(),
                        "format": "mp3", "bytes": len(data)})
     if not audios:
