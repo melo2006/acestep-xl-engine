@@ -18,3 +18,5 @@ replace MuLaCover (no target-BPM pin, CC BY-NC outputs, no strings).
 - Endpoint: RunPod Serverless, AMPERE_24 (24 GB), workersMin 0.
 
 Job contract: see the docstring in `handler.py`.
+
+Build trigger: workflow permissions set to write (GHCR login fix).
